@@ -1,0 +1,199 @@
+# C1 RISC-V CPU Project
+
+## Overview
+32비트 RISC-V CPU (RV32I) 구현 프로젝트입니다. 5단계 파이프라인 구조로 설계되어 있으며, SystemVerilog로 작성되고 Verilator로 시뮬레이션됩니다.
+
+## Architecture
+- **ISA**: RISC-V RV32I Base Integer Instruction Set
+- **Pipeline**: 5-stage (IF-ID-EX-MEM-WB)
+- **Data Width**: 32-bit
+- **Register File**: 32 x 32-bit registers
+
+## Directory Structure
+
+```
+C1/
+├── rtl/                        # RTL 소스 코드
+│   ├── common/                 # 공통 정의 및 패키지
+│   │   ├── riscv_defines.svh   # 상수 및 매크로 정의
+│   │   ├── riscv_pkg.sv        # 패키지 정의 (구조체, 열거형)
+│   │   └── riscv_interfaces.sv # 인터페이스 정의
+│   ├── core/                   # CPU 코어 모듈
+│   │   ├── riscv_core.sv       # 최상위 CPU 코어 모듈
+│   │   ├── riscv_control.sv    # 제어 유닛
+│   │   └── riscv_hazard_unit.sv # 해저드 처리 유닛
+│   ├── pipeline/               # 파이프라인 스테이지 모듈
+│   │   ├── riscv_if_stage.sv   # Instruction Fetch 스테이지
+│   │   ├── riscv_id_stage.sv   # Instruction Decode 스테이지
+│   │   ├── riscv_ex_stage.sv   # Execute 스테이지
+│   │   ├── riscv_mem_stage.sv  # Memory Access 스테이지
+│   │   └── riscv_wb_stage.sv   # Write Back 스테이지
+│   ├── units/                  # 실행 유닛 모듈
+│   │   ├── riscv_alu.sv        # 산술논리연산장치
+│   │   ├── riscv_branch_unit.sv # 분기 처리 유닛
+│   │   ├── riscv_regfile.sv    # 레지스터 파일
+│   │   └── riscv_csr.sv        # Control and Status Register
+│   └── memory/                 # 메모리 서브시스템
+│       ├── riscv_imem.sv       # 명령어 메모리
+│       ├── riscv_dmem.sv       # 데이터 메모리
+│       └── riscv_mem_ctrl.sv   # 메모리 컨트롤러
+├── tb/                         # 테스트벤치
+│   ├── unit/                   # 단위 테스트
+│   │   ├── tb_alu.sv           # ALU 테스트벤치
+│   │   ├── tb_regfile.sv       # 레지스터 파일 테스트벤치
+│   │   └── tb_branch_unit.sv   # 분기 유닛 테스트벤치
+│   ├── integration/            # 통합 테스트
+│   │   └── tb_riscv_core.sv    # CPU 코어 테스트벤치
+│   └── model/                  # 참조 모델
+├── sim/                        # 시뮬레이션 환경
+│   └── Verilator/             # Verilator 관련 파일
+└── docs/                       # 문서화
+```
+
+## Module Descriptions
+
+### 🏗️ Core Modules (rtl/core/)
+
+#### riscv_core.sv
+- **기능**: CPU의 최상위 모듈로 모든 파이프라인 스테이지를 연결
+- **입력**: clk, rst_n, external memory interfaces
+- **출력**: instruction/data memory interfaces
+- **연결**: 모든 파이프라인 스테이지와 제어 유닛을 인스턴스화
+
+#### riscv_control.sv
+- **기능**: 명령어를 디코딩하여 제어 신호 생성
+- **입력**: instruction[31:0], pipeline stage status
+- **출력**: ALU operation codes, memory control signals, register write enables
+- **연결**: ID 스테이지에서 호출되어 EX/MEM/WB 스테이지로 제어 신호 전달
+
+#### riscv_hazard_unit.sv
+- **기능**: 데이터/제어 해저드 검출 및 처리 (forwarding, stalling)
+- **입력**: source/destination registers, pipeline stage status
+- **출력**: forwarding control signals, stall/flush signals
+- **연결**: 모든 파이프라인 스테이지와 연결되어 해저드 상황 모니터링
+
+### 🔄 Pipeline Modules (rtl/pipeline/)
+
+#### riscv_if_stage.sv (Instruction Fetch)
+- **기능**: PC 관리 및 명령어 메모리에서 명령어 페치
+- **입력**: clk, rst_n, branch_target, stall_signal
+- **출력**: pc_out, instruction
+- **연결**: 명령어 메모리 인터페이스, 분기 유닛의 타겟 주소
+
+#### riscv_id_stage.sv (Instruction Decode)
+- **기능**: 명령어 디코딩, 레지스터 읽기, 즉시값 생성
+- **입력**: instruction, register file interface
+- **출력**: decoded control signals, register data, immediate values
+- **연결**: 레지스터 파일, 제어 유닛, EX 스테이지
+
+#### riscv_ex_stage.sv (Execute)
+- **기능**: ALU 연산, 분기 조건 계산, 메모리 주소 계산
+- **입력**: operands, ALU operation codes, forwarded data
+- **출력**: ALU result, branch decision, memory address
+- **연결**: ALU, 분기 유닛, forwarding multiplexers
+
+#### riscv_mem_stage.sv (Memory Access)
+- **기능**: 로드/스토어 명령어 실행, 데이터 메모리 인터페이스
+- **입력**: memory address, write data, memory control signals
+- **출력**: load data, memory operation completion
+- **연결**: 데이터 메모리 인터페이스, 메모리 컨트롤러
+
+#### riscv_wb_stage.sv (Write Back)
+- **기능**: 연산 결과를 레지스터 파일에 쓰기
+- **입력**: ALU result, load data, destination register
+- **출력**: register write signals and data
+- **연결**: 레지스터 파일 쓰기 포트
+
+### ⚙️ Execution Units (rtl/units/)
+
+#### riscv_alu.sv
+- **기능**: 산술/논리 연산 수행 (ADD, SUB, AND, OR, XOR, SLT, Shift)
+- **입력**: operand_a, operand_b, alu_op[3:0]
+- **출력**: result[31:0], zero_flag
+- **연결**: EX 스테이지에서 호출
+
+#### riscv_branch_unit.sv
+- **기능**: 분기 조건 평가 및 분기 타겟 주소 계산
+- **입력**: operand_a, operand_b, branch_op[2:0], pc, immediate
+- **출력**: branch_taken, branch_target[31:0]
+- **연결**: EX 스테이지, IF 스테이지 (PC 업데이트)
+
+#### riscv_regfile.sv
+- **기능**: 32개 레지스터 관리 (x0-x31), 동시 2포트 읽기, 1포트 쓰기
+- **입력**: read addresses, write address, write data, write enable
+- **출력**: read_data_1, read_data_2
+- **연결**: ID 스테이지 (읽기), WB 스테이지 (쓰기)
+
+#### riscv_csr.sv
+- **기능**: Control and Status Register 관리
+- **입력**: csr_addr, csr_wdata, csr_op
+- **출력**: csr_rdata
+- **연결**: ID/EX 스테이지에서 시스템 명령어 처리시 사용
+
+### 🗄️ Memory Subsystem (rtl/memory/)
+
+#### riscv_imem.sv
+- **기능**: 명령어 메모리 (ROM/RAM)
+- **입력**: instruction address, read enable
+- **출력**: instruction[31:0]
+- **연결**: IF 스테이지와 직접 연결
+
+#### riscv_dmem.sv
+- **기능**: 데이터 메모리 (RAM)
+- **입력**: data address, write data, read/write enables, byte enables
+- **출력**: read data[31:0]
+- **연결**: MEM 스테이지를 통해 접근
+
+#### riscv_mem_ctrl.sv
+- **기능**: 메모리 접근 제어, 바이트/하프워드/워드 접근 처리
+- **입력**: memory operation type, address, write data
+- **출력**: processed read/write signals, byte enables
+- **연결**: MEM 스테이지와 실제 메모리 사이의 인터페이스
+
+## Data Flow and Connections
+
+### Pipeline Data Flow
+```
+IF → ID → EX → MEM → WB
+↑    ↓    ↓    ↓     ↓
+PC ← Branch ← ALU ← Memory ← RegFile
+     Target   Result  Data    Write
+```
+
+### Control Signal Flow
+```
+Control Unit (ID) → EX Control → MEM Control → WB Control
+                ↓              ↓              ↓
+               ALU Op         Mem R/W        Reg Write
+```
+
+### Hazard Detection Flow
+```
+Hazard Unit ← All Pipeline Stages
+     ↓
+Forwarding/Stalling Signals → Pipeline Registers
+```
+
+## Interface Specifications
+
+### Pipeline Register Interfaces
+- **IF/ID Register**: PC, instruction
+- **ID/EX Register**: control signals, register data, immediate, PC
+- **EX/MEM Register**: ALU result, write data, control signals
+- **MEM/WB Register**: memory/ALU data, destination register, write enable
+
+### Memory Interfaces
+- **Instruction Memory**: 32-bit address → 32-bit instruction
+- **Data Memory**: 32-bit address, 32-bit data, 4-bit byte enable
+
+## Implementation Guidelines
+
+1. **모듈화**: 각 기능별로 독립적인 모듈로 구현
+2. **인터페이스 일관성**: 공통 인터페이스 정의 사용
+3. **파라미터화**: 설정 가능한 값들은 매개변수로 정의
+4. **동기 설계**: 모든 레지스터는 클록 상승 에지에서 업데이트
+5. **리셋 처리**: 비동기 리셋으로 초기 상태 설정
+
+## Version
+Simulator: Verilator 5.038 2025-07-08
+SystemVerilog: IEEE 1800-2017
